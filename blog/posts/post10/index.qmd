@@ -1,0 +1,58 @@
+---
+title: "Predicting Home Prices in Queens"
+date: 2026-12-04
+categories:
+  - housing
+  - machine learning
+image: results/figures/test-errors.png
+resources:
+  - code/analysis.R
+  - README.md
+  - results/tables/**
+  - results/session-info.txt
+format:
+  html:
+    toc: false
+---
+
+Imagine finding two homes in Queens with similar floor space but very different prices. What makes one home worth more than the other? Location, age, and other features may matter too. For someone looking to buy a home, the challenge is estimating a reasonable price. I wanted to see whether random forest and XGBoost could improve on a simple median-price benchmark and how much uncertainty would remain.
+
+To study this, I used Queens sales from 2023–2025 in the New York City Department of Finance's [annual sales files](https://www.nyc.gov/site/finance/property/property-annualized-sales-update.page). These were the three most recent complete calendar years at the time of this analysis, allowing a full later year for testing. I focused on one-family homes rather than mixing different property types. I kept prices between $100,000 and $5 million and required usable size, construction-year, and neighborhood information. This left 4,373 sales in 2023, 4,479 in 2024, and 4,612 in 2025. The filters remove zero-price transfers and incomplete records, but do not guarantee that every remaining sale was a normal market transaction. The [README](README.md) documents the filters and reproduction steps.
+
+I started with a benchmark that assigns every home the median training price. It is easy to calculate, but ignores differences between properties. The two machine-learning models instead use building size, lot size, building age, and neighborhood. I used the logarithms of building and lot sizes and grouped neighborhoods with fewer than 20 training sales into an "Other" category. Unseen neighborhoods also entered this group. Random forest averages predictions from many decision trees; XGBoost adds trees that improve earlier predictions. Both can learn relationships that vary across homes, such as building size having a different relationship with price in different neighborhoods. Comparing them with the median tests whether this approach improves on a general price estimate.
+
+That improvement only matters if it carries over to later sales. I trained candidate models on 2023 data and compared two settings for each model on 2024 data. For random forest, I varied the number of inputs considered at each split and the minimum node size. For XGBoost, I varied tree depth and minimum child weight to control model complexity. I selected settings using the lowest 2024 mean absolute error (MAE), then retrained on 2023–2024 sales. The benchmark also used those years. I reserved 2025 for testing, so its prices did not guide tuning.
+
+MAE measures the average absolute dollar error, making it useful for judging the size of a pricing mistake. I also calculated root mean squared error (RMSE), which gives more weight to large misses. Lower is better for both. All three methods were evaluated on the same 4,612 test sales.
+
+```{r}
+#| echo: false
+#| results: asis
+metrics_path <- "results/tables/test_metrics.csv"
+if (!file.exists(metrics_path)) {
+  metrics_path <- "blog/posts/post10/results/tables/test_metrics.csv"
+}
+metrics <- read.csv(metrics_path, check.names = FALSE)
+stopifnot(all(c("model", "mae", "rmse") %in% names(metrics)),
+          nrow(metrics) == 3L, all(is.finite(metrics$mae)),
+          all(is.finite(metrics$rmse)))
+dollars <- function(x) paste0("$", formatC(x, format = "f", digits = 0, big.mark = ","))
+knitr::kable(data.frame(Method = metrics$model, MAE = dollars(metrics$mae),
+                       RMSE = dollars(metrics$rmse)), align = c("l", "r", "r"))
+```
+
+![Mean absolute error on 2025 Queens sales for the training median, random forest, and XGBoost.](results/figures/test-errors.png){fig-alt="Random forest and XGBoost have lower mean absolute errors than the training median; random forest is slightly lower than XGBoost."}
+
+Random forest reduced MAE by about $94,000, or 34.5%, compared with the median. However, its MAE was only about $2,804, or 1.5%, lower than XGBoost's. In this test, the gain from using the models with property information was much larger than the difference between the algorithms. Neither gave a precise valuation for every home: the forest still missed by about $179,000 on average. The gap between RMSE and MAE also suggests that some prediction errors were particularly large. For a buyer deciding how much to borrow or offer, the remaining error is substantial.
+
+Which information helped the forest make better predictions: size, age, or location? Using the selected forest trained on 2023 sales, I shuffled one input at a time in the 2024 validation data and measured the increase in MAE. Shuffling breaks the connection between that input and the home while leaving the other inputs unchanged. A larger increase suggests greater reliance on that feature.
+
+![Random forest permutation importance measured by the increase in validation MAE.](results/figures/feature-importance.png){fig-alt="Shuffling neighborhood causes the largest increase in validation error, followed by building size, lot size, and building age."}
+
+Neighborhood mattered most, followed by building size. This fits the idea behind hedonic pricing: buyers pay for a combination of a home's physical features and its location. Neighborhood can reflect transport access, amenities, and other local differences that square footage alone misses. Lot size and building age contributed less in this model. These results help explain why a borough-wide median loses useful information, but they do not identify the causal price effect of any feature. Related inputs can share information, and the analysis does not separately measure amenities.
+
+I would choose random forest because it had the lowest validation MAE, and the later test supported that choice. Its small lead could change in another year. Missing information about renovations or interior condition may explain some remaining errors. Repeat properties appear across years, so the test is not entirely about previously unseen homes. The filters also limit which properties the findings cover. Because annual records and characteristics may become available or be updated after a sale, this is a retrospective comparison, not proof of real-time performance.
+
+## Takeaway
+
+Returning to those two similarly sized homes, the results show why floor space alone is not enough. Location added useful predictive information, and both models improved on the median benchmark in this test. Random forest was my choice, but its small lead over XGBoost mattered less than the improvement over the benchmark. With substantial errors remaining, I would use these predictions alongside recent comparable sales and local knowledge, rather than replace a professional appraisal.

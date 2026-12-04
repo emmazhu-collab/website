@@ -1,0 +1,5 @@
+model,a,b,validation_mae
+Random forest,2,10,162122.927644638
+Random forest,3,30,160782.76400573275
+XGBoost,2,10,172941.2517302955
+XGBoost,4,30,163253.85803192563
