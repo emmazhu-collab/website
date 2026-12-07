@@ -1,0 +1,39 @@
+---
+title: "How Do Monetary Policy Shocks Affect the U.S. Housing Market?"
+date: 2026-12-06
+categories:
+  - macroeconomics
+  - Bayesian statistics
+image: results/impulse-responses.png
+resources:
+  - code/analysis.py
+  - code/diagnostics.R
+  - data/*.csv
+  - results/*.csv
+  - results/trace.png
+format:
+  html:
+    toc: false
+---
+
+Higher interest rates can make a mortgage harder to afford and a building project more expensive to finance. I expected tighter monetary policy to slow housing construction, but the Federal Reserve also raises rates when economic conditions change. Higher rates and stronger construction can therefore appear together. I wanted to see how mortgage rates and housing starts respond to an unexpected policy-rate increase, rather than treating every rate increase as a policy shock.
+
+I use four U.S. series from FRED to construct a monthly dataset: the [consumer price index](https://fred.stlouisfed.org/series/CPIAUCSL), [effective federal funds rate](https://fred.stlouisfed.org/series/FEDFUNDS), [30-year mortgage rate](https://fred.stlouisfed.org/series/MORTGAGE30US), and [housing starts](https://fred.stlouisfed.org/series/HOUST). Together, they connect inflation and policy to borrowing costs and construction. The data cover January 1990–September 2025, ending before a missing October CPI observation. I convert CPI to monthly log inflation, average weekly mortgage rates within each month, and take logs of housing starts. Interest rates stay in percentage points. There are 428 observations after transformation and 426 after allowing for two lags.
+
+A vector autoregression (VAR) relates each variable to its own past and the past of the others. I use two monthly lags to capture recent movements without making the model too large. However, its forecast errors can move together, so a reduced-form VAR cannot separate policy surprises from other news. To identify a monetary policy shock, I use a structural VAR (SVAR) with the following Cholesky ordering: inflation, policy rate, mortgage rate, then housing starts. This assumes inflation cannot respond to policy within the same month, while mortgage rates and construction can. Policy can react immediately to inflation but not to mortgage rates or housing starts. The ordering allows faster financial adjustment than price adjustment, although restricting policy's response to housing is debatable.
+
+To estimate the coefficients, I use a Minnesota-style prior that favors persistence in each variable's first own lag and shrinks more distant lag coefficients toward zero. The prior expresses parameter assumptions, while the likelihood describes how well parameter values explain the data. Together, they produce the posterior distribution. Gibbs sampling, a Markov chain Monte Carlo (MCMC) method, alternates draws of the coefficients and error covariance matrix from their conditional posterior distributions. These draws let me estimate uncertainty in the responses instead of relying on one set of coefficients.
+
+I run four chains, each with 1,000 warmup iterations and 2,000 retained draws. For the selected quantities, R-hat is approximately 1.00, suggesting agreement across chains, and effective sample sizes range from about 7,300 to 8,300. The trace below shows one coefficient across chains. These checks do not cover every parameter or validate the economic assumptions. About 99.2% of draws describe a stable VAR, where the effects of a one-time shock eventually fade. Although the reported intervals include all draws, using only stable draws leaves the 12-month housing response almost unchanged.
+
+![Trace plots of the policy-rate first-lag coefficient for four post-warmup MCMC chains.](results/trace.png)
+
+For each draw, I trace a 0.25 percentage-point policy-rate surprise over 24 months. The impulse responses compare the model's paths with and without the shock. Lines show posterior medians; shading contains the middle 68% of responses at each month, conditional on the model, prior, and identification. The policy rate rises by 0.25 percentage points on impact by construction. Inflation's median response is slightly positive, but its intervals include zero at six, 12, and 24 months. Mortgage rates rise by 0.047 percentage points after six months, with a 68% interval of 0.034–0.059. This fits the expected increase in borrowing costs.
+
+![Posterior impulse responses to a 0.25 percentage-point monetary policy shock. The shaded regions show 68% credible intervals.](results/impulse-responses.png)
+
+Housing starts do not follow the pattern I expected. At 12 months, the median response is approximately a 0.55% increase, with a 68% credible interval of 0.04%–1.06%. The lower bound is close to zero, and the interval includes zero by month 24, so I interpret this result cautiously. Earlier building plans or omitted demand conditions could help explain this pattern, but those explanations remain untested. The model covers different economic periods, including the financial crisis and pandemic. With only four variables and two lags, it cannot capture every housing-market influence, and alternative orderings or priors could produce different results.
+
+## Takeaway
+
+In this model, an unexpected policy-rate increase raises mortgage rates but does not lead to the expected decline in housing starts. This does not mean that raising rates encourages construction. The result suggests that housing responses may be more complicated than a simple borrowing-cost story, and their interpretation depends on how the policy shock is identified.
